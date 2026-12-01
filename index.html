@@ -176,12 +176,26 @@
                     </p>
                 </div>
 
-                <div id="activities-feed-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                    <!-- Loading State -->
-                    <div class="text-center py-12 col-span-full">
-                        <p class="text-gray-500">Loading recent activities...</p>
+                <!-- Activities carousel: slides are inserted by scripts.js -->
+                <div id="activities-carousel" class="relative" role="region" aria-roledescription="carousel" aria-label="Program activities">
+                    <div class="overflow-hidden -mx-3 py-2">
+                        <div id="activities-feed-container" class="flex transition-transform duration-500 ease-out motion-reduce:transition-none">
+                            <!-- Loading State -->
+                            <div class="w-full text-center py-12">
+                                <p class="text-gray-500">Loading recent activities...</p>
+                            </div>
+                        </div>
                     </div>
-                    <!-- Activities will be dynamically inserted here by scripts.js -->
+
+                    <div id="activities-carousel-controls" class="hidden mt-8 items-center justify-center gap-4">
+                        <button id="activities-prev" type="button" aria-label="Previous activities" class="w-10 h-10 flex items-center justify-center rounded-full border border-gray-200 bg-white text-deepCharcoal shadow-sm hover:text-caritasCrimson hover:border-caritasCrimson transition">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                        </button>
+                        <div id="activities-dots" class="flex items-center gap-2"></div>
+                        <button id="activities-next" type="button" aria-label="Next activities" class="w-10 h-10 flex items-center justify-center rounded-full border border-gray-200 bg-white text-deepCharcoal shadow-sm hover:text-caritasCrimson hover:border-caritasCrimson transition">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        </button>
+                    </div>
                 </div>
             </div>
         </section>

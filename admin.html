@@ -69,7 +69,7 @@
             <section id="dashboard-view" class="hidden">
                 <div class="mb-8">
                     <h1 class="font-heading font-extrabold text-3xl text-deepCharcoal tracking-tight">Program activities</h1>
-                    <p class="text-sm text-gray-600 mt-1">Activities appear in "Recent Program Activities" on the home page (the latest three are shown).</p>
+                    <p class="text-sm text-gray-600 mt-1">Activities appear in "Recent Program Activities" on the home page (the latest 12 are shown as a slideshow).</p>
                 </div>
 
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -97,8 +97,9 @@
                                 <textarea id="activity-description" rows="5" maxlength="5000" required class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2"></textarea>
                             </div>
                             <div>
-                                <label for="activity-photo" class="text-xs font-semibold text-gray-500">Photos (JPG, PNG or WebP, up to 5 MB each, max 10). The first photo is the cover.</label>
-                                <input id="activity-photo" type="file" multiple accept="image/jpeg,image/png,image/webp" class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:px-4 file:py-2 file:rounded-lg file:border file:border-gray-200 file:bg-gray-50 file:text-sm file:font-medium file:text-deepCharcoal hover:file:bg-red-50" />
+                                <label for="activity-photo" class="text-xs font-semibold text-gray-500">Photos (JPG, PNG or WebP, up to 5 MB each, max 10 per report). The first photo is the cover. You can add more photos in several picks; press ✕ on a photo to remove it.</label>
+                                <input id="activity-photo" type="file" multiple accept="image/jpeg,image/png,image/webp" class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:px-4 file:py-2 file:rounded-lg file:border file:border-gray-200 file:bg-gray-50 file:text-sm file:font-medium file:text-deepCharcoal hover:file:bg-red-50 disabled:opacity-50" />
+                                <p id="activity-photo-count" class="mt-1 text-xs text-gray-500">0 of 10 photos selected</p>
                                 <div id="activity-photo-preview" class="hidden mt-3 grid grid-cols-3 gap-2"></div>
                             </div>
                             <details class="text-sm">
@@ -107,6 +108,7 @@
                             </details>
                             <div class="flex items-center justify-end gap-3 pt-2">
                                 <button type="reset" class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-sm text-gray-600">Clear</button>
+                                <button id="activity-preview-btn" type="button" class="px-4 py-2 rounded-xl border border-caritasCrimson bg-red-50 hover:bg-red-100 text-sm font-medium text-caritasCrimson transition">Preview</button>
                                 <button id="activity-submit" type="submit" class="px-5 py-2 rounded-xl bg-caritasCrimson hover:bg-red-900 text-white text-sm font-medium transition disabled:opacity-60">Publish activity</button>
                             </div>
                         </form>
@@ -127,6 +129,43 @@
             </section>
         </div>
     </main>
+
+    <!-- Preview of an activity before it is published (nothing is uploaded or saved here) -->
+    <div id="preview-modal" class="fixed inset-0 hidden z-50 items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true" aria-labelledby="preview-modal-heading">
+        <div class="w-full max-w-5xl max-h-[90vh] flex flex-col bg-offWhite rounded-3xl shadow-2xl border border-gray-200 overflow-hidden">
+            <div class="flex items-center justify-between gap-4 px-6 py-4 bg-white border-b border-gray-200">
+                <div>
+                    <h2 id="preview-modal-heading" class="font-heading font-bold text-lg text-deepCharcoal">Preview</h2>
+                    <p class="text-xs text-gray-500">This is how the activity will look on the website. It is not published yet.</p>
+                </div>
+                <button id="preview-close" type="button" aria-label="Close preview" class="text-gray-400 hover:text-deepCharcoal text-2xl leading-none">✕</button>
+            </div>
+            <div class="overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div class="lg:col-span-4">
+                    <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 mb-3">Home page card</p>
+                    <div id="preview-card"></div>
+                </div>
+                <div class="lg:col-span-8">
+                    <p class="text-[11px] font-bold uppercase tracking-widest text-gray-400 mb-3">Full report (opened with "View Full Report")</p>
+                    <div class="bg-white rounded-3xl p-6 shadow-sm border border-gray-200">
+                        <h3 id="preview-detail-title" class="font-heading font-bold text-2xl text-deepCharcoal"></h3>
+                        <div class="flex items-center space-x-4 text-xs text-gray-500 mt-2 mb-6">
+                            <span id="preview-detail-date"></span>
+                            <span id="preview-detail-location"></span>
+                        </div>
+                        <div class="space-y-6">
+                            <div id="preview-detail-images" class="rounded-2xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50"></div>
+                            <div id="preview-detail-description" class="text-base text-gray-700 leading-relaxed max-w-none"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-3 px-6 py-4 bg-white border-t border-gray-200">
+                <button id="preview-edit" type="button" class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-sm text-gray-600">Keep editing</button>
+                <button id="preview-publish" type="button" class="px-5 py-2 rounded-xl bg-caritasCrimson hover:bg-red-900 text-white text-sm font-medium transition">Publish activity</button>
+            </div>
+        </div>
+    </div>
 
     <script src="scripts.js"></script>
     <script src="admin.js"></script>

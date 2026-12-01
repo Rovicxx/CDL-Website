@@ -71,11 +71,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const activitySubmit = document.getElementById('activity-submit');
     const photoInput = document.getElementById('activity-photo');
     const photoPreview = document.getElementById('activity-photo-preview');
+    const photoCountLabel = document.getElementById('activity-photo-count');
     const activityList = document.getElementById('activity-list');
     const refreshBtn = document.getElementById('refresh-btn');
 
     let session = loadSession();
-    let previewUrls = [];
     // If photos uploaded but saving the activity failed, reuse them on retry instead of uploading again.
     let uploadedPhotos = new Map(); // File -> public URL
 
@@ -291,32 +291,39 @@ document.addEventListener('DOMContentLoaded', function () {
         return null;
     }
 
+    // The photos chosen for the report being drafted. Each pick of the file input adds to this list
+    // (up to MAX_PHOTOS); the ✕ on a thumbnail takes a photo back out of the draft before publishing.
+    // Removing here never touches anything already uploaded or published.
+    let selectedPhotos = []; // [{ file, url }] in display order; the first one is the cover
+
     function clearPreview() {
-        previewUrls.forEach(url => URL.revokeObjectURL(url));
-        previewUrls = [];
-        photoPreview.replaceChildren();
-        photoPreview.classList.add('hidden');
+        selectedPhotos.forEach(photo => URL.revokeObjectURL(photo.url));
+        selectedPhotos = [];
+        renderSelectedPhotos();
     }
 
-    photoInput.addEventListener('change', function () {
-        clearPreview();
-        const files = Array.from(photoInput.files);
-        if (!files.length) return;
-        const problem = validatePhotos(files);
-        if (problem) {
-            showStatus(problem, 'error');
-            photoInput.value = '';
+    function removeSelectedPhoto(index) {
+        const [removed] = selectedPhotos.splice(index, 1);
+        if (removed) URL.revokeObjectURL(removed.url);
+        clearStatus();
+        renderSelectedPhotos();
+    }
+
+    function renderSelectedPhotos() {
+        photoPreview.replaceChildren();
+        photoCountLabel.textContent = `${selectedPhotos.length} of ${MAX_PHOTOS} photos selected`;
+        photoInput.disabled = selectedPhotos.length >= MAX_PHOTOS;
+        if (!selectedPhotos.length) {
+            photoPreview.classList.add('hidden');
             return;
         }
-        clearStatus();
-        files.forEach((file, index) => {
-            const url = URL.createObjectURL(file);
-            previewUrls.push(url);
+        selectedPhotos.forEach((photo, index) => {
             const figure = document.createElement('div');
             figure.className = 'relative';
             const image = document.createElement('img');
-            image.src = url;
-            image.alt = `Selected photo ${index + 1}`;
+            image.src = photo.url;
+            image.alt = `Selected photo ${index + 1}: ${photo.file.name}`;
+            image.title = photo.file.name;
             image.className = 'w-full h-24 object-cover rounded-lg border border-gray-200';
             figure.appendChild(image);
             if (index === 0) {
@@ -325,9 +332,38 @@ document.addEventListener('DOMContentLoaded', function () {
                 badge.textContent = 'Cover';
                 figure.appendChild(badge);
             }
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-gray-900/80 hover:bg-caritasCrimson text-white text-xs leading-none';
+            remove.textContent = '✕';
+            remove.title = 'Remove this photo';
+            remove.setAttribute('aria-label', `Remove photo ${index + 1} (${photo.file.name})`);
+            remove.addEventListener('click', () => removeSelectedPhoto(index));
+            figure.appendChild(remove);
             photoPreview.appendChild(figure);
         });
         photoPreview.classList.remove('hidden');
+    }
+
+    photoInput.addEventListener('change', function () {
+        const files = Array.from(photoInput.files);
+        // Clear the input so the same file can be picked again after removing it.
+        photoInput.value = '';
+        if (!files.length) return;
+
+        const problems = [];
+        for (const file of files) {
+            const problem = validatePhoto(file);
+            if (problem) { problems.push(`${file.name}: ${problem}`); continue; }
+            if (selectedPhotos.length >= MAX_PHOTOS) {
+                problems.push(`Only ${MAX_PHOTOS} photos can be added to one report; the rest were not added.`);
+                break;
+            }
+            selectedPhotos.push({ file, url: URL.createObjectURL(file) });
+        }
+        if (problems.length) showStatus(problems.join(' '), 'error');
+        else clearStatus();
+        renderSelectedPhotos();
     });
 
     activityForm.addEventListener('reset', function () {
@@ -357,13 +393,125 @@ document.addEventListener('DOMContentLoaded', function () {
         return url;
     }
 
+    // ---- Preview ----
+    // Shows the draft the way the home page renders it (card + "View Full Report" modal),
+    // using the selected photos locally. Nothing is uploaded or saved until Publish.
+
+    const previewModal = document.getElementById('preview-modal');
+    const previewBtn = document.getElementById('activity-preview-btn');
+    const PREVIEW_FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=1200&q=80';
+
+    // Like safeImageUrl, but also allows the blob: URLs of photos selected on this page.
+    function previewImageUrl(value) {
+        if (typeof value === 'string' && value.startsWith('blob:')) return value;
+        return safeImageUrl(value, PREVIEW_FALLBACK_IMAGE);
+    }
+
+    function formatActivityDate(value) {
+        if (!value) return 'No date set';
+        // Parse yyyy-mm-dd as a local date so the day does not shift by time zone.
+        const [year, month, day] = value.split('-').map(Number);
+        return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    }
+
+    function readDraft() {
+        const imageLink = document.getElementById('activity-image-url').value.trim();
+        return {
+            title: document.getElementById('activity-title').value.trim(),
+            description: document.getElementById('activity-description').value.trim(),
+            location: document.getElementById('activity-location').value.trim(),
+            date: document.getElementById('activity-date').value,
+            photos: selectedPhotos.length ? selectedPhotos.map(photo => photo.url) : (imageLink ? [imageLink] : [])
+        };
+    }
+
+    function renderPreview(draft) {
+        const title = draft.title || 'Untitled Activity';
+        const location = draft.location || 'Location Unknown';
+        const date = formatActivityDate(draft.date);
+        const description = draft.description || 'No description provided.';
+        const altText = escapeHtml(`Caritas Libmanan Field Update: ${title} at ${location}`);
+        const cover = escapeHtml(previewImageUrl(draft.photos[0]));
+        const shortDescription = escapeHtml(description.length > 100 ? description.substring(0, 100) + '...' : description);
+        const photoCountBadge = draft.photos.length > 1
+            ? `<div class="absolute top-3 right-3 bg-gray-900/80 text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border border-white/10">${draft.photos.length} photos</div>`
+            : '';
+
+        // Same markup as createActivityCard in scripts.js.
+        document.getElementById('preview-card').innerHTML = `
+            <div class="bg-white border border-gray-200/80 rounded-2xl overflow-hidden shadow-sm flex flex-col">
+              <div class="relative h-48 overflow-hidden bg-gray-100">
+                <img src="${cover}" alt="${altText}" class="w-full h-full object-cover">
+                ${photoCountBadge}
+                <div class="absolute bottom-3 left-3 bg-gray-900/80 text-white text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border border-white/10 flex items-center space-x-1">
+                  <svg class="w-3 h-3 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                  <span>${escapeHtml(location)}</span>
+                </div>
+              </div>
+              <div class="p-6 flex-grow flex flex-col justify-between space-y-4">
+                <div class="space-y-2">
+                  <span class="text-xs font-semibold text-caritasCrimson tracking-wide uppercase block">${escapeHtml(date)}</span>
+                  <h3 class="font-heading font-extrabold text-xl text-deepCharcoal tracking-tight break-words">${escapeHtml(title)}</h3>
+                  <p class="text-sm text-gray-600 font-normal leading-relaxed break-words">${shortDescription}</p>
+                </div>
+                <div class="pt-4 border-t border-gray-100 flex items-center justify-between mt-auto">
+                  <span class="text-[11px] font-bold text-gray-400 tracking-widest uppercase">Field Dispatch</span>
+                  <span class="text-xs font-bold text-caritasCrimson">View Full Report →</span>
+                </div>
+              </div>
+            </div>`;
+
+        // Same content as the "View Full Report" modal in scripts.js.
+        document.getElementById('preview-detail-title').textContent = draft.title || 'Activity Details';
+        document.getElementById('preview-detail-date').textContent = date;
+        document.getElementById('preview-detail-location').textContent = location;
+        document.getElementById('preview-detail-description').innerHTML = escapeHtml(description).replace(/\n/g, '<br>');
+        const images = document.getElementById('preview-detail-images');
+        if (draft.photos.length > 1) {
+            images.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2">${draft.photos.map((src, index) => `
+                <img src="${escapeHtml(previewImageUrl(src))}" alt="${altText} (photo ${index + 1})" class="w-full h-auto object-contain max-h-[50vh] rounded-xl bg-white" />`).join('')}
+            </div>`;
+        } else {
+            images.innerHTML = `<img src="${cover}" alt="${altText}" class="w-full h-auto object-contain max-h-[50vh]" />`;
+        }
+    }
+
+    function openPreview() {
+        // Use the form's own required-field checks so the preview matches what can be published.
+        if (!activityForm.reportValidity()) return;
+        clearStatus();
+        renderPreview(readDraft());
+        previewModal.classList.remove('hidden');
+        previewModal.classList.add('flex');
+        document.getElementById('preview-close').focus();
+    }
+
+    function closePreview() {
+        previewModal.classList.add('hidden');
+        previewModal.classList.remove('flex');
+    }
+
+    previewBtn.addEventListener('click', openPreview);
+    document.getElementById('preview-close').addEventListener('click', closePreview);
+    document.getElementById('preview-edit').addEventListener('click', closePreview);
+    document.getElementById('preview-publish').addEventListener('click', function () {
+        closePreview();
+        activityForm.requestSubmit();
+    });
+    previewModal.addEventListener('click', function (event) {
+        if (event.target === previewModal) closePreview();
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && !previewModal.classList.contains('hidden')) closePreview();
+    });
+
     // ---- Publish ----
 
     activityForm.addEventListener('submit', async function (event) {
         event.preventDefault();
         clearStatus();
 
-        const files = Array.from(photoInput.files);
+        const files = selectedPhotos.map(photo => photo.file);
         const imageLink = document.getElementById('activity-image-url').value.trim();
         if (files.length) {
             const problem = validatePhotos(files);

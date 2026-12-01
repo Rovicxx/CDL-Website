@@ -203,18 +203,84 @@ document.addEventListener('DOMContentLoaded', function () {
         const activityTitle = activity.title || 'Program Activity';
         const activityLocation = activity.location || 'Unknown Location';
         const safeTitle = escapeHtml(`Caritas Libmanan Field Update: ${activityTitle} at ${activityLocation}`);
-        const photos = activityPhotos(activity);
+        const photos = activityPhotos(activity).map(src => escapeHtml(safeImageUrl(src, fallbackImage)));
+        if (!photos.length) photos.push(escapeHtml(fallbackImage));
+
         if (photos.length > 1) {
-            activityDetailImageContainer.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2">${photos.map((src, index) => `
-                <img src="${escapeHtml(safeImageUrl(src, fallbackImage))}" alt="${safeTitle} (photo ${index + 1})" title="${safeTitle}" loading="lazy" class="w-full h-auto object-contain max-h-[50vh] rounded-xl bg-white" />`).join('')}
-            </div>`;
+            // Gallery: one large photo with arrows and a counter, plus a thumbnail of every photo below.
+            activityDetailImageContainer.innerHTML = `
+                <div class="relative bg-gray-900 flex items-center justify-center select-none" data-gallery-main>
+                    <img data-gallery-image src="${photos[0]}" alt="${safeTitle} (photo 1 of ${photos.length})" title="${safeTitle}" class="w-full h-auto object-contain max-h-[60vh]" />
+                    <button type="button" data-gallery-prev aria-label="Previous photo" class="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/50 hover:bg-caritasCrimson text-white transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                    </button>
+                    <button type="button" data-gallery-next aria-label="Next photo" class="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/50 hover:bg-caritasCrimson text-white transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                    <span data-gallery-counter aria-live="polite" class="absolute bottom-3 right-3 bg-black/60 text-white text-xs font-semibold px-2.5 py-1 rounded-md">1 / ${photos.length}</span>
+                </div>
+                <div class="flex gap-2 p-2 overflow-x-auto bg-white" data-gallery-thumbs>
+                    ${photos.map((src, index) => `
+                        <button type="button" data-gallery-thumb="${index}" aria-label="Show photo ${index + 1} of ${photos.length}" class="shrink-0 w-20 h-16 rounded-lg overflow-hidden border-2 transition">
+                            <img src="${src}" alt="" loading="lazy" class="w-full h-full object-cover" />
+                        </button>`).join('')}
+                </div>`;
+            setupActivityGallery(photos.length, safeTitle);
         } else {
-            const displayImage = escapeHtml(safeImageUrl(photos[0], fallbackImage));
-            activityDetailImageContainer.innerHTML = `<img src="${displayImage}" alt="${safeTitle}" title="${safeTitle}" class="w-full h-auto object-contain max-h-[50vh]" />`;
+            activeGallery = null;
+            activityDetailImageContainer.innerHTML = `<img src="${photos[0]}" alt="${safeTitle}" title="${safeTitle}" class="w-full h-auto object-contain max-h-[60vh]" />`;
         }
 
         activityDetailModal.classList.remove('hidden');
         activityDetailModal.classList.add('flex');
+    }
+
+    // The photo gallery inside the open "View Full Report" modal (null when the report has one photo).
+    let activeGallery = null;
+
+    function setupActivityGallery(count, safeTitle) {
+        const container = activityDetailImageContainer;
+        const image = container.querySelector('[data-gallery-image]');
+        const counter = container.querySelector('[data-gallery-counter]');
+        const thumbs = Array.from(container.querySelectorAll('[data-gallery-thumb]'));
+
+        function show(index) {
+            index = (index + count) % count; // wrap around at both ends
+            activeGallery.index = index;
+            const thumbImage = thumbs[index].querySelector('img');
+            image.src = thumbImage.getAttribute('src');
+            // safeTitle is already HTML-escaped; decode it for the plain-text alt attribute.
+            const decoder = document.createElement('textarea');
+            decoder.innerHTML = safeTitle;
+            image.alt = `${decoder.value} (photo ${index + 1} of ${count})`;
+            counter.textContent = `${index + 1} / ${count}`;
+            thumbs.forEach((thumb, thumbIndex) => {
+                const active = thumbIndex === index;
+                thumb.classList.toggle('border-caritasCrimson', active);
+                thumb.classList.toggle('border-transparent', !active);
+                thumb.classList.toggle('opacity-60', !active);
+                thumb.setAttribute('aria-current', active ? 'true' : 'false');
+            });
+            thumbs[index].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+
+        activeGallery = { index: 0, show };
+        container.querySelector('[data-gallery-prev]').addEventListener('click', () => show(activeGallery.index - 1));
+        container.querySelector('[data-gallery-next]').addEventListener('click', () => show(activeGallery.index + 1));
+        thumbs.forEach((thumb, index) => thumb.addEventListener('click', () => show(index)));
+
+        // Swipe on touch screens.
+        const main = container.querySelector('[data-gallery-main]');
+        let touchStartX = null;
+        main.addEventListener('touchstart', event => { touchStartX = event.touches[0].clientX; }, { passive: true });
+        main.addEventListener('touchend', event => {
+            if (touchStartX === null) return;
+            const deltaX = event.changedTouches[0].clientX - touchStartX;
+            touchStartX = null;
+            if (Math.abs(deltaX) > 40) show(activeGallery.index + (deltaX < 0 ? 1 : -1));
+        });
+
+        show(0);
     }
 
     function closeActivityDetailModal() {
@@ -324,6 +390,11 @@ document.addEventListener('DOMContentLoaded', function () {
             closeProgramGallery();
             closeActivityDetailModal();
         }
+        // Left/right arrow keys flip through the photos of the open report.
+        const reportOpen = activityDetailModal && !activityDetailModal.classList.contains('hidden');
+        if (reportOpen && activeGallery && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            activeGallery.show(activeGallery.index + (event.key === 'ArrowRight' ? 1 : -1));
+        }
     });
 
     if (activityDetailClose) {
@@ -350,12 +421,153 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // ---- Recent Program Activities carousel ----
+    // Shows the latest RECENT_ACTIVITY_LIMIT activities as slides: 1 per view on phones, 2 on tablets, 3 on desktop.
+    // Slides with the arrows, dots, swipe, arrow keys, and on its own every few seconds
+    // (paused on hover/focus, in background tabs, and for visitors who prefer reduced motion).
+
+    const RECENT_ACTIVITY_LIMIT = 12;
+    const CAROUSEL_AUTOPLAY_MS = 6000;
+
+    const carousel = {
+        root: document.getElementById('activities-carousel'),
+        controls: document.getElementById('activities-carousel-controls'),
+        dots: document.getElementById('activities-dots'),
+        prev: document.getElementById('activities-prev'),
+        next: document.getElementById('activities-next'),
+        count: 0,
+        index: 0,
+        timer: null,
+        paused: false
+    };
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function carouselVisibleCount() {
+        if (window.matchMedia('(min-width: 1024px)').matches) return 3;
+        if (window.matchMedia('(min-width: 768px)').matches) return 2;
+        return 1;
+    }
+
+    function carouselMaxIndex() {
+        return Math.max(0, carousel.count - carouselVisibleCount());
+    }
+
+    function goToSlide(index) {
+        const container = document.getElementById('activities-feed-container');
+        if (!container || !carousel.count) return;
+        const visible = carouselVisibleCount();
+        const maxIndex = carouselMaxIndex();
+        // Wrap around at both ends.
+        if (index > maxIndex) index = 0;
+        if (index < 0) index = maxIndex;
+        carousel.index = index;
+        container.style.transform = `translateX(-${index * (100 / visible)}%)`;
+
+        // Slides out of view are hidden from screen readers and keyboard focus.
+        Array.from(container.children).forEach((slide, slideIndex) => {
+            const inView = slideIndex >= index && slideIndex < index + visible;
+            slide.setAttribute('aria-hidden', inView ? 'false' : 'true');
+            slide.inert = !inView;
+        });
+        Array.from(carousel.dots.children).forEach((dot, dotIndex) => {
+            const active = dotIndex === index;
+            dot.className = `h-2.5 rounded-full transition-all duration-300 ${active ? 'w-6 bg-caritasCrimson' : 'w-2.5 bg-gray-300 hover:bg-gray-400'}`;
+            dot.setAttribute('aria-current', active ? 'true' : 'false');
+        });
+    }
+
+    function renderCarouselControls() {
+        if (!carousel.controls) return;
+        const maxIndex = carouselMaxIndex();
+        carousel.dots.replaceChildren();
+        if (maxIndex === 0) {
+            carousel.controls.classList.add('hidden');
+            carousel.controls.classList.remove('flex');
+            return;
+        }
+        for (let i = 0; i <= maxIndex; i++) {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.setAttribute('aria-label', `Show activities starting from number ${i + 1}`);
+            dot.addEventListener('click', () => { goToSlide(i); restartAutoplay(); });
+            carousel.dots.appendChild(dot);
+        }
+        carousel.controls.classList.remove('hidden');
+        carousel.controls.classList.add('flex');
+    }
+
+    function stopAutoplay() {
+        clearInterval(carousel.timer);
+        carousel.timer = null;
+    }
+
+    function restartAutoplay() {
+        stopAutoplay();
+        if (carousel.paused || document.hidden || prefersReducedMotion.matches || carouselMaxIndex() === 0) return;
+        carousel.timer = setInterval(() => goToSlide(carousel.index + 1), CAROUSEL_AUTOPLAY_MS);
+    }
+
+    function setupCarousel(count) {
+        carousel.count = count;
+        carousel.index = 0;
+        renderCarouselControls();
+        goToSlide(0);
+        restartAutoplay();
+    }
+
+    if (carousel.root) {
+        carousel.prev.addEventListener('click', () => { goToSlide(carousel.index - 1); restartAutoplay(); });
+        carousel.next.addEventListener('click', () => { goToSlide(carousel.index + 1); restartAutoplay(); });
+
+        // Pause while the visitor is hovering or using the keyboard inside the carousel.
+        const pause = () => { carousel.paused = true; stopAutoplay(); };
+        const resume = () => { carousel.paused = false; restartAutoplay(); };
+        carousel.root.addEventListener('mouseenter', pause);
+        carousel.root.addEventListener('mouseleave', resume);
+        carousel.root.addEventListener('focusin', pause);
+        carousel.root.addEventListener('focusout', event => {
+            if (!carousel.root.contains(event.relatedTarget)) resume();
+        });
+        carousel.root.addEventListener('keydown', event => {
+            if (event.key === 'ArrowLeft') goToSlide(carousel.index - 1);
+            if (event.key === 'ArrowRight') goToSlide(carousel.index + 1);
+        });
+
+        // Swipe on touch screens.
+        let touchStartX = null;
+        carousel.root.addEventListener('touchstart', event => {
+            touchStartX = event.touches[0].clientX;
+            stopAutoplay();
+        }, { passive: true });
+        carousel.root.addEventListener('touchend', event => {
+            if (touchStartX === null) return;
+            const deltaX = event.changedTouches[0].clientX - touchStartX;
+            touchStartX = null;
+            if (Math.abs(deltaX) > 40) goToSlide(carousel.index + (deltaX < 0 ? 1 : -1));
+            restartAutoplay();
+        });
+
+        // Re-layout when the screen size changes how many cards fit.
+        let lastVisible = carouselVisibleCount();
+        window.addEventListener('resize', () => {
+            const visible = carouselVisibleCount();
+            if (visible === lastVisible) return;
+            lastVisible = visible;
+            renderCarouselControls();
+            goToSlide(Math.min(carousel.index, carouselMaxIndex()));
+            restartAutoplay();
+        });
+
+        // Don't slide while the tab is in the background.
+        document.addEventListener('visibilitychange', restartAutoplay);
+    }
+
     async function fetchRecentActivities() {
   const container = document.getElementById('activities-feed-container');
   if (!container) return;
 
   try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/project_activities?select=*&order=date.desc&limit=3`, {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/project_activities?select=*&order=date.desc&limit=${RECENT_ACTIVITY_LIMIT}`, {
       method: 'GET',
       headers: {
         'apikey': SUPABASE_KEY,
@@ -374,7 +586,7 @@ document.addEventListener('DOMContentLoaded', function () {
     console.error('Error syncing with project_activities table:', error);
     if (container) {
         container.innerHTML = `
-            <div class="col-span-full text-center py-12">
+            <div class="w-full text-center py-12">
                 <p class="text-gray-500 font-medium">Could not load recent activities.</p>
                 <p class="text-xs text-gray-400 mt-1">Please check the connection or try again later.</p>
             </div>
@@ -391,15 +603,24 @@ function renderActivitiesUI(activities) {
   
   if (!activities || activities.length === 0) {
     container.innerHTML = `
-        <div class="col-span-full text-center py-12">
+        <div class="w-full text-center py-12">
             <p class="text-gray-500">No recent activities to display at the moment.</p>
         </div>
     `;
   } else {
-      activities.forEach(activity => {
+      activities.forEach((activity, index) => {
+          // Each card sits in a slide that is 1/1, 1/2 or 1/3 of the carousel width.
+          const slide = document.createElement('div');
+          slide.className = 'shrink-0 w-full md:w-1/2 lg:w-1/3 px-3 flex';
+          slide.setAttribute('role', 'group');
+          slide.setAttribute('aria-roledescription', 'slide');
+          slide.setAttribute('aria-label', `${index + 1} of ${activities.length}`);
           const cardElement = createActivityCard(activity);
-          container.appendChild(cardElement);
+          cardElement.classList.add('w-full');
+          slide.appendChild(cardElement);
+          container.appendChild(slide);
       });
+      setupCarousel(activities.length);
   }
 }
 
