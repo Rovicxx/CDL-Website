@@ -292,7 +292,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function createActivityCard(activity) {
         const card = document.createElement('div');
-        card.className = "bg-white border border-gray-200/80 rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group";
+        // The whole card opens the full report; the "View Full Report" button stays for keyboard users.
+        card.className = "bg-white border border-gray-200/80 rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group cursor-pointer";
         card.dataset.activity = JSON.stringify(activity);
 
         const fallbackImage = 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=600&q=80';
@@ -411,12 +412,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const activitiesContainer = document.getElementById('activities-feed-container');
     if (activitiesContainer) {
         activitiesContainer.addEventListener('click', (event) => {
-            const viewButton = event.target.closest('.view-full-report-btn');
-            if (viewButton) {
-                const card = viewButton.closest('[data-activity]');
-                if (card && card.dataset.activity) {
-                    openActivityDetailModal(JSON.parse(card.dataset.activity));
-                }
+            // A click anywhere on a report card (photo, title, text or button) opens the full report.
+            const card = event.target.closest('[data-activity]');
+            if (card && card.dataset.activity) {
+                openActivityDetailModal(JSON.parse(card.dataset.activity));
             }
         });
     }
